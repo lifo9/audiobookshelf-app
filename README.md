@@ -70,10 +70,12 @@ Apple emails you 30 days before the distribution certificate expires. Nothing em
 | `RELEASE_BOT_TOKEN` | as set on the fine-grained PAT (1 year recommended) | **Check upstream release** workflow fails at `gh release list` with a 401 |
 | `MATCH_GIT_BASIC_AUTHORIZATION` | as set on the Match PAT (1 year recommended) | Deploy fails inside `match` with a 401 cloning the certs repo |
 | `APPLE_KEY_*` (App Store Connect API key) | no automatic expiry; only revoked manually | Deploy fails with `Authentication credentials are missing or invalid` |
-| App Store distribution certificate | 1 year (Apple) | Deploy fails inside `match` with `Your certificate '<id>.cer' is not valid` |
-| Provisioning profile (`match AppStore <bundle-id>`) | until the distribution certificate expires, at most 1 year | None while the certificate is valid: `match` recreates an expired or missing profile on its next run |
+| App Store distribution certificate | 1 year (Apple) | None: the first deploy after expiry creates a new certificate |
+| Provisioning profile (`match AppStore <bundle-id>`) | until the distribution certificate expires, at most 1 year | None: `match` recreates an expired or missing profile on its next run |
 
-To rotate the distribution certificate, do it before the certificate expires:
+The distribution certificate needs no manual rotation. Both `match` calls pass `renew_expired_certs: true`, so the first deploy after the certificate expires creates a new certificate and a new profile and pushes both to the Match repository. Without that option, `match` stops with `Your certificate '<id>.cer' is not valid`. Other apps that share the Match repository pick up the new certificate on their next run.
+
+To renew the distribution certificate before it expires:
 
 1. In the Match repository, delete the files in `certs/distribution/`, then commit and push.
 2. In the [Apple Developer portal → Profiles](https://developer.apple.com/account/resources/profiles/list), remove `match AppStore <bundle-id>`, and the App Store profiles of every other app that signs with the same Match repository.
