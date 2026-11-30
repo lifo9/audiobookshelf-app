@@ -63,17 +63,25 @@ After that succeeds, copy every secret listed above into GitHub Actions secrets 
 
 ## Secret and certificate rotation
 
-Nothing in this stack emails you on expiry — set calendar reminders when you create each one. Recommended practice: add a `<SECRET_NAME>_EXPIRES_ON` custom field (date) alongside the secret in the same Bitwarden item.
+Apple emails you 30 days before the distribution certificate expires. Nothing emails you about the other secrets — set calendar reminders when you create each one. Recommended practice: add a `<SECRET_NAME>_EXPIRES_ON` custom field (date) alongside the secret in the same Bitwarden item.
 
 | Secret / artifact | Lifetime | Failure signature when expired |
 | --- | --- | --- |
 | `RELEASE_BOT_TOKEN` | as set on the fine-grained PAT (1 year recommended) | **Check upstream release** workflow fails at `gh release list` with a 401 |
 | `MATCH_GIT_BASIC_AUTHORIZATION` | as set on the Match PAT (1 year recommended) | Deploy fails inside `match` with a 401 cloning the certs repo |
 | `APPLE_KEY_*` (App Store Connect API key) | no automatic expiry; only revoked manually | Deploy fails with `Authentication credentials are missing or invalid` |
-| App Store distribution certificate | 1 year (Apple) | Build fails during code signing — `match` reports no valid certificate |
-| Provisioning profile (`match AppStore <bundle-id>`) | 1 year (Apple) | Same as the certificate |
+| App Store distribution certificate | 1 year (Apple) | Deploy fails inside `match` with `Your certificate '<id>.cer' is not valid` |
+| Provisioning profile (`match AppStore <bundle-id>`) | until the distribution certificate expires, at most 1 year | None while the certificate is valid: `match` recreates an expired or missing profile on its next run |
 
-To rotate certificate / profile, re-run `bundle exec fastlane certificates` locally — Match detects the expired material in the certs repo and regenerates everything in-place. To rotate a PAT, regenerate it on GitHub and replace the value in **Settings → Secrets → Actions** (and the Bitwarden custom field). To rotate the API key, revoke and recreate in App Store Connect, then re-do step 1.3 from the initial setup.
+To rotate the distribution certificate, do it before the certificate expires:
+
+1. In the Match repository, delete the files in `certs/distribution/`, then commit and push.
+2. In the [Apple Developer portal → Profiles](https://developer.apple.com/account/resources/profiles/list), remove `match AppStore <bundle-id>`, and the App Store profiles of every other app that signs with the same Match repository.
+3. Run `bundle exec fastlane certificates` locally. Match creates a new certificate and a new profile and pushes both to the Match repository. Other apps get new profiles on their next `match` run.
+
+Step 2 is required: while a profile named `match AppStore <bundle-id>` exists on the portal, match names the new profile `match AppStore <bundle-id> <timestamp>`, and the `beta` lane, which expects the exact name, fails. Do not run a deploy until step 3 has finished: a deploy that runs before step 2 creates the certificate itself and gives the new profile a timestamped name. Do not revoke the old certificate; let it expire. When a certificate is revoked, Apple may mark builds that were uploaded but not yet submitted for review as Invalid Binary.
+
+To rotate a PAT, regenerate it on GitHub and replace the value in **Settings → Secrets → Actions** (and the Bitwarden custom field). To rotate the API key, revoke and recreate in App Store Connect, then re-do step 1.3 from the initial setup.
 
 ## TestFlight build expiry
 
