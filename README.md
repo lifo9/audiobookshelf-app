@@ -63,7 +63,7 @@ After that succeeds, copy every secret listed above into GitHub Actions secrets 
 
 ## Secret and certificate rotation
 
-Apple emails you 30 days before the distribution certificate expires. Nothing emails you about the other secrets — set calendar reminders when you create each one. Recommended practice: add a `<SECRET_NAME>_EXPIRES_ON` custom field (date) alongside the secret in the same Bitwarden item.
+Nothing in this stack emails you on expiry — set calendar reminders when you create each one. Recommended practice: add a `<SECRET_NAME>_EXPIRES_ON` custom field (date) alongside the secret in the same Bitwarden item.
 
 | Secret / artifact | Lifetime | Failure signature when expired |
 | --- | --- | --- |
@@ -75,13 +75,15 @@ Apple emails you 30 days before the distribution certificate expires. Nothing em
 
 The distribution certificate needs no manual rotation. Both `match` calls pass `renew_expired_certs: true`, so the first deploy after the certificate expires creates a new certificate and a new profile and pushes both to the Match repository. Without that option, `match` stops with `Your certificate '<id>.cer' is not valid`. Other apps that share the Match repository pick up the new certificate on their next run.
 
+Renewal makes the deploy write to the Match repository, so `MATCH_GIT_BASIC_AUTHORIZATION` needs write access. If the push fails, match only logs `Couldn't commit or push changes back to git...` and the build still succeeds; the next deploy then creates another certificate and stops with `The name 'match AppStore <bundle-id>' is already taken`. Check the log of the first deploy after expiry for that line, and if it is there, fix the cause and follow the manual steps below.
+
 To renew the distribution certificate before it expires:
 
 1. In the Match repository, delete the files in `certs/distribution/`, then commit and push.
 2. In the [Apple Developer portal → Profiles](https://developer.apple.com/account/resources/profiles/list), remove `match AppStore <bundle-id>`, and the App Store profiles of every other app that signs with the same Match repository.
 3. Run `bundle exec fastlane certificates` locally. Match creates a new certificate and a new profile and pushes both to the Match repository. Other apps get new profiles on their next `match` run.
 
-Step 2 is required: while a profile named `match AppStore <bundle-id>` exists on the portal, match names the new profile `match AppStore <bundle-id> <timestamp>`, and the `beta` lane, which expects the exact name, fails. Do not run a deploy until step 3 has finished: a deploy that runs before step 2 creates the certificate itself and gives the new profile a timestamped name. Do not revoke the old certificate; let it expire. When a certificate is revoked, Apple may mark builds that were uploaded but not yet submitted for review as Invalid Binary.
+Step 2 is required: otherwise match keeps the existing profile, which does not include the new certificate, and the next build fails at code signing. A deploy that runs between steps 1 and 2 creates the new certificate itself and then fails the same way; steps 2 and 3 still complete the rotation. Do not revoke the old certificate; let it expire. When a certificate is revoked, Apple may mark builds that were uploaded but not yet submitted for review as Invalid Binary.
 
 To rotate a PAT, regenerate it on GitHub and replace the value in **Settings → Secrets → Actions** (and the Bitwarden custom field). To rotate the API key, revoke and recreate in App Store Connect, then re-do step 1.3 from the initial setup.
 
